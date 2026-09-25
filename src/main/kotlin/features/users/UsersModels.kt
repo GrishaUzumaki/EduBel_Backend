@@ -1,0 +1,29 @@
+package features.users
+
+import org.jetbrains.exposed.sql.Table
+
+// 1. То, что улетает в Android (Наш красивый JSON)
+data class UserResponse(
+    val id: String,
+    val email: String,
+    val fullName: String,
+    val position: String,
+    val globalRole: String,
+    val cityId: String?
+)
+
+// 2. Описание реальной таблицы в PostgreSQL (Exposed)
+object UsersTable : Table("users") {
+    val id = uuid("id")
+    val email = varchar("email", 255)
+    val passwordHash = varchar("password_hash", 255) // Пароль в JSON не отдаем!
+    val name = varchar("name", 255)
+    val surname = varchar("surname", 255)
+    val patronymic = varchar("patronymic", 255).nullable()
+    val phone = varchar("phone", 50).nullable()
+    val position = varchar("position", 255)
+    val globalRole = varchar("global_role", 50).default("user")
+    val cityId = uuid("city_id").nullable()
+
+    override val primaryKey = PrimaryKey(id)
+}

@@ -1,0 +1,115 @@
+package features.auth
+
+import features.users.UsersTable
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import org.jetbrains.exposed.sql.insert
+import org.jetbrains.exposed.sql.update
+import org.jetbrains.exposed.sql.select
+import org.jetbrains.exposed.sql.transactions.transaction
+import java.util.UUID
+
+fun Application.authRoutes() {
+    routing {
+        post("/api/auth/register") {
+            // 1. Получаем JSON от Android и превращаем его в объект RegisterRequest
+            val request = call.receive<RegisterRequest>()
+
+            // 2. Открываем транзакцию и вставляем данные в базу
+            val newUserId = transaction {
+                UsersTable.insert {
+                    it[email] = request.email
+                    it[passwordHash] = request.passwordHash
+                    it[name] = request.name
+                    it[surname] = request.surname
+                    it[patronymic] = request.patronymic
+                    it[phone] = request.phone
+                    it[position] = request.position
+
+                    // Безопасно конвертируем строку города в UUID
+                    if (request.cityId != null) {
+                        it[cityId] = UUID.fromString(request.cityId)
+                    }
+
+                    // globalRole не указываем — база сама поставит 'user'
+                } get UsersTable.id // Сразу получаем сгенерированный ID нового юзера
+            }
+
+            // 3. Отвечаем Android-у, что всё прошло успешно
+            call.respond(HttpStatusCode.Created, mapOf(
+                "message" to "Аккаунт успешно создан!",
+                "userId" to newUserId.toString(),
+                "role" to "user"
+            ))
+        }
+
+        post("/api/auth/request-role") {
+            // 1. Принимаем JSON с ID юзера и ролью, которую он хочет
+            val request = call.receive<RoleRequestPayload>()
+
+            // 2. Открываем транзакцию и закидываем заявку в таблицу
+            val requestId = transaction {
+                RoleRequestsTable.insert {
+                    it[userId] = UUID.fromString(request.userId)
+                    it[requestedRole] = request.requestedRole
+                    // status по умолчанию станет 'pending'
+                    // inviteCodeId пока null, так как код еще не сгенерирован
+                } get RoleRequestsTable.id
+            }
+
+            // 3. Отвечаем Android-у, что всё супер
+            call.respond(HttpStatusCode.Created, mapOf(
+                "message" to "Заявка успешно отправлена в очередь модерации!",
+                "requestId" to requestId.toString(),
+                "status" to "pending"
+            ))
+        }
+
+        post("/api/auth/approve-role") {
+            val payload = call.receive<ApproveRolePayload>()
+
+            transaction {
+                val requestUuid = UUID.fromString(payload.requestId)
+                val adminUuid = UUID.fromString(payload.superAdminId)
+
+                // 1. Находим заявку в базе, чтобы узнать, кто ее отправлял и какую роль просил
+                val roleRequest = RoleRequestsTable.select { RoleRequestsTable.id eq requestUuid }.singleOrNull()
+
+                if (roleRequest != null) {
+                    val targetUserId = roleRequest[RoleRequestsTable.userId]
+                    val requestedRole = roleRequest[RoleRequestsTable.requestedRole]
+
+                    // 2. Генерируем красивый системный инвайт-код (например, EDU-8A7B9C)
+                    val generatedCode = "EDU-" + UUID.randomUUID().toString().take(6).uppercase()
+
+                    // 3. Создаем этот код в базе (Сразу со статусом 'used')
+                    val newCodeId = AdminCodesTable.insert {
+                        it[codeString] = generatedCode
+                        it[status] = "used"
+                        it[createdBy] = adminUuid
+                        it[usedBy] = targetUserId
+                    } get AdminCodesTable.id
+
+                    // 4. Повышаем роль самого юзера в таблице Users
+                    UsersTable.update({ UsersTable.id eq targetUserId }) {
+                        it[globalRole] = requestedRole
+                    }
+
+                    // 5. Закрываем саму заявку (Одобрена) и привязываем сгенерированный код
+                    RoleRequestsTable.update({ RoleRequestsTable.id eq requestUuid }) {
+                        it[status] = "approved"
+                        it[inviteCodeId] = newCodeId
+                    }
+                }
+            }
+
+            call.respond(HttpStatusCode.OK, mapOf(
+                "message" to "Заявка одобрена, права успешно выданы!",
+                "status" to "success"
+            ))
+        }
+    }
+}
