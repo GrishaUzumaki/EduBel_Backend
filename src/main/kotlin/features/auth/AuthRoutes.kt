@@ -111,5 +111,47 @@ fun Application.authRoutes() {
                 "status" to "success"
             ))
         }
+
+        post("/api/login") {
+            // 1. Принимаем email и пароль от Android
+            val credentials = call.receive<LoginRequest>()
+
+            // 2. Ищем пользователя в базе (используем транзакцию Exposed)
+            val userRow = transaction {
+                // Убедись, что объект таблицы называется UsersTable (или замени на свое название)
+                UsersTable.select { UsersTable.email eq credentials.email }.singleOrNull()
+            }
+
+            // 3. Обрабатываем логику авторизации
+            if (userRow != null) {
+                val dbPasswordHash = userRow[UsersTable.passwordHash]
+
+                // Сверяем пароль
+                if (credentials.password == dbPasswordHash) {
+                    val userRole = userRow[UsersTable.globalRole].toString()
+
+                    // Авторизация успешна -> Отдаем 200 OK и данные
+                    call.respond(
+                        status = HttpStatusCode.OK,
+                        message = LoginResponse(token = "test_token_123", role = userRole)
+                    )
+                } else {
+                    // Пользователь найден, но пароль не тот
+                    call.respond(
+                        status = HttpStatusCode.Unauthorized,
+                        message = mapOf("error" to "Неверный пароль")
+                    )
+                }
+            } else {
+                // Такого email нет в базе
+                call.respond(
+                    status = HttpStatusCode.Unauthorized,
+                    message = mapOf("error" to "Пользователь с таким email не найден")
+                )
+            }
+        }
+
     }
+
+
 }

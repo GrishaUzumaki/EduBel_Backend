@@ -2,6 +2,20 @@ package features.auth
 
 import features.users.UsersTable
 import org.jetbrains.exposed.sql.Table
+import kotlinx.serialization.Serializable
+
+//Аннотация @Serializable обязательна — она позволяет Ktor автоматически превращать входящий JSON от Retrofit в объекты Kotlin.
+@Serializable
+data class LoginRequest(
+    val email: String,
+    val password: String
+)
+
+@Serializable
+data class LoginResponse(
+    val token: String,
+    val role: String
+)
 
 // JSON от Android при нажатии кнопки "Запросить права"
 data class RoleRequestPayload(
@@ -19,6 +33,12 @@ data class RegisterRequest(
     val phone: String?,
     val position: String,     // Обязательная должность из твоей новой логики
     val cityId: String?       // Если город выбран
+)
+
+// JSON от Супер-админа для одобрения заявки
+data class ApproveRolePayload(
+    val requestId: String,    // ID заявки из очереди
+    val superAdminId: String  // ID Супер-админа, который нажал кнопку
 )
 
 // Таблица кодов для будущей логики повышения прав
@@ -44,9 +64,3 @@ object RoleRequestsTable : Table("role_requests") {
 
     override val primaryKey = PrimaryKey(id)
 }
-
-// JSON от Супер-админа для одобрения заявки
-data class ApproveRolePayload(
-    val requestId: String,    // ID заявки из очереди
-    val superAdminId: String  // ID Супер-админа, который нажал кнопку
-)

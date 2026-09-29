@@ -1,5 +1,6 @@
 plugins {
     kotlin("jvm") version "2.4.20"
+    kotlin("plugin.serialization") version "1.9.23"
 }
 
 group = "org.example"
@@ -26,6 +27,8 @@ dependencies {
     // Поддержка JSON для общения с Android
     implementation("io.ktor:ktor-server-content-negotiation-jvm:2.3.7")
     implementation("io.ktor:ktor-serialization-gson-jvm:2.3.7")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
 }
 
 kotlin {
