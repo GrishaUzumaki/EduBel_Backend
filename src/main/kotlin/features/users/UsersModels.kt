@@ -22,8 +22,18 @@ object UsersTable : Table("users") {
     val patronymic = varchar("patronymic", 255).nullable()
     val phone = varchar("phone", 50).nullable()
     val position = varchar("position", 255)
-    val globalRole = varchar("global_role", 50).default("user")
+    val globalRole = customEnumeration(
+        name = "global_role", // Имя колонки в БД
+        sql = "global_role_type", // Имя твоего кастомного типа (ENUM) в PostgreSQL
+        fromDb = { value -> GlobalRole.valueOf(value.toString()) }, // Читаем из базы
+        toDb = { PGEnum("global_role_type", it) } // Пишем в базу
+    ).default(GlobalRole.user)
     val cityId = uuid("city_id").nullable()
 
     override val primaryKey = PrimaryKey(id)
+}
+
+// Enums from BD
+enum class GlobalRole {
+    user, admin_level_2, super_admin
 }

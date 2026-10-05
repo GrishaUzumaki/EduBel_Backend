@@ -1,5 +1,6 @@
 package features.auth
 
+import features.users.GlobalRole
 import features.users.UsersTable
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -14,37 +15,6 @@ import java.util.UUID
 
 fun Application.authRoutes() {
     routing {
-        post("/api/auth/register") {
-            // 1. Получаем JSON от Android и превращаем его в объект RegisterRequest
-            val request = call.receive<RegisterRequest>()
-
-            // 2. Открываем транзакцию и вставляем данные в базу
-            val newUserId = transaction {
-                UsersTable.insert {
-                    it[email] = request.email
-                    it[passwordHash] = request.passwordHash
-                    it[name] = request.name
-                    it[surname] = request.surname
-                    it[patronymic] = request.patronymic
-                    it[phone] = request.phone
-                    it[position] = request.position
-
-                    // Безопасно конвертируем строку города в UUID
-                    if (request.cityId != null) {
-                        it[cityId] = UUID.fromString(request.cityId)
-                    }
-
-                    // globalRole не указываем — база сама поставит 'user'
-                } get UsersTable.id // Сразу получаем сгенерированный ID нового юзера
-            }
-
-            // 3. Отвечаем Android-у, что всё прошло успешно
-            call.respond(HttpStatusCode.Created, mapOf(
-                "message" to "Аккаунт успешно создан!",
-                "userId" to newUserId.toString(),
-                "role" to "user"
-            ))
-        }
 
         post("/api/auth/request-role") {
             // 1. Принимаем JSON с ID юзера и ролью, которую он хочет
@@ -95,7 +65,7 @@ fun Application.authRoutes() {
 
                     // 4. Повышаем роль самого юзера в таблице Users
                     UsersTable.update({ UsersTable.id eq targetUserId }) {
-                        it[globalRole] = requestedRole
+                        it[globalRole] = GlobalRole.valueOf(requestedRole)
                     }
 
                     // 5. Закрываем саму заявку (Одобрена) и привязываем сгенерированный код
@@ -149,6 +119,37 @@ fun Application.authRoutes() {
                     message = mapOf("error" to "Пользователь с таким email не найден")
                 )
             }
+        }
+
+        post("/api/auth/register") {
+            val request = call.receive<RegisterRequest>()
+
+            transaction {
+                // 1. Пытаемся найти ID города по его названию (например, "Минск")
+                // Убедись, что объект твоей таблицы городов называется CitiesTable
+                val dbCityId = CitiesTable.select { CitiesTable.name eq request.city }
+                    .singleOrNull()?.get(CitiesTable.id)
+
+                // 2. Сохраняем пользователя
+                UsersTable.insert {
+                    it[email] = request.email
+                    it[passwordHash] = request.password
+                    it[name] = request.name
+                    it[surname] = request.surname
+                    it[patronymic] = request.patronymic
+                    it[phone] = request.phone
+                    it[position] = request.position
+                    // Вот здесь передаем объект Enum, а не строку!
+                    it[globalRole] = GlobalRole.user
+
+                    // 3. Если город найден в базе — привязываем его
+                    if (dbCityId != null) {
+                        it[cityId] = dbCityId
+                    }
+                }
+            }
+
+            call.respond(HttpStatusCode.OK, mapOf("message" to "Аккаунт успешно создан!"))
         }
 
     }

@@ -29,6 +29,8 @@ dependencies {
     implementation("io.ktor:ktor-serialization-gson-jvm:2.3.7")
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
+
+    implementation("org.jetbrains.exposed:exposed-java-time:0.45.0")
 }
 
 kotlin {

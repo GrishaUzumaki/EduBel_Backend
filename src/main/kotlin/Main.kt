@@ -1,3 +1,4 @@
+import features.admin.adminRoutes
 import features.auth.authRoutes
 import features.users.userRoutes
 import io.ktor.serialization.gson.*
@@ -38,6 +39,7 @@ fun main() {
         // Подключаем наши модули с фичами
         userRoutes() // маршрут (rout) к user
         authRoutes() // rout к регистр
+        adminRoutes()
 
     }.start(wait = true)
 }

@@ -17,22 +17,24 @@ data class LoginResponse(
     val role: String
 )
 
+@Serializable
+data class RegisterRequest(
+    val name: String,
+    val surname: String,
+    val patronymic: String,
+    val position: String,
+    val email: String,
+    val password: String,
+    val phone: String,
+    val region: String, // Добавили прием области
+    val city: String, // <- Добавили город обратно как текст
+    val requestedRole: String
+)
+
 // JSON от Android при нажатии кнопки "Запросить права"
 data class RoleRequestPayload(
     val userId: String,
     val requestedRole: String // Например, "GLOBAL ADMIN"
-)
-
-// JSON, который мы ждем от Android при регистрации
-data class RegisterRequest(
-    val email: String,
-    val passwordHash: String, // Пока принимаем как есть, позже прикрутим шифрование
-    val name: String,
-    val surname: String,
-    val patronymic: String?,
-    val phone: String?,
-    val position: String,     // Обязательная должность из твоей новой логики
-    val cityId: String?       // Если город выбран
 )
 
 // JSON от Супер-админа для одобрения заявки
@@ -40,6 +42,17 @@ data class ApproveRolePayload(
     val requestId: String,    // ID заявки из очереди
     val superAdminId: String  // ID Супер-админа, который нажал кнопку
 )
+
+// Table City like at DB
+object CitiesTable : Table("cities") {
+    // Названия колонок должны строго совпадать с теми, что мы писали в SQL
+    val id = uuid("id")
+    val name = varchar("name", 255)
+    val region = varchar("region", 255).nullable() // Область может быть пустой
+
+    // Указываем, какая колонка является первичным ключом
+    override val primaryKey = PrimaryKey(id)
+}
 
 // Таблица кодов для будущей логики повышения прав
 object AdminCodesTable : Table("admin_codes") {

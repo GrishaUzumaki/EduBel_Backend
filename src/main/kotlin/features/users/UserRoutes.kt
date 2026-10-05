@@ -21,7 +21,7 @@ fun Application.userRoutes() {
                         email = row[UsersTable.email],
                         fullName = full,
                         position = row[UsersTable.position],
-                        globalRole = row[UsersTable.globalRole],
+                        globalRole = row[UsersTable.globalRole].name,
                         cityId = row[UsersTable.cityId]?.toString()
                     )
                 }
