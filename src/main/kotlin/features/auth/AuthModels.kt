@@ -14,7 +14,8 @@ data class LoginRequest(
 @Serializable
 data class LoginResponse(
     val token: String,
-    val role: String
+    val role: String,
+    val requestStatus: String? = null // Может быть null, если юзер ничего не запрашивал
 )
 
 @Serializable
