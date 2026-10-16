@@ -15,7 +15,8 @@ data class LoginRequest(
 data class LoginResponse(
     val token: String,
     val role: String,
-    val requestStatus: String? = null // Может быть null, если юзер ничего не запрашивал
+    val requestStatus: String? = null, // Может быть null, если юзер ничего не запрашивал
+    val uiMode: String? = null
 )
 
 @Serializable
@@ -27,8 +28,9 @@ data class RegisterRequest(
     val email: String,
     val password: String,
     val phone: String,
-    val region: String, // Добавили прием области
-    val city: String, // <- Добавили город обратно как текст
+    val cityName: String,   // ДОБАВЛЕНО
+    val regionName: String, // <- Добавили город обратно как текст
+    val uiMode: String = "student",
     val requestedRole: String
 )
 

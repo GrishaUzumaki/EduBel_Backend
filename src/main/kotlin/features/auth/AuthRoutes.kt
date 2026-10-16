@@ -1,5 +1,6 @@
 package features.auth
 
+import features.admin.RequestStatus
 import features.users.GlobalRole
 import features.users.UsersTable
 import features.admin.RoleRequestsTable
@@ -47,6 +48,7 @@ fun Application.authRoutes() {
                 if (credentials.password == dbPasswordHash) {
                     val userRole = userRow[UsersTable.globalRole].toString()
                     val userId = userRow[UsersTable.id]
+                    val currentUiMode = userRow[UsersTable.uiMode].toString()
 
                     // МАГИЯ: Ищем статус последней заявки этого юзера
                     val requestStatus = transaction {
@@ -61,6 +63,7 @@ fun Application.authRoutes() {
                         message = LoginResponse(
                             token = "test_token_123",
                             role = userRole,
+                            uiMode = currentUiMode,
                             requestStatus = requestStatus // Передаем статус в Android
                         )
                     )
@@ -98,13 +101,34 @@ fun Application.authRoutes() {
             // 2. Генерируем ID прямо в коде (самый надежный способ)
             val generatedUserId = UUID.randomUUID()
 
+
             transaction {
-                // Временно комментируем проверку города...
-                // val dbCityId = CitiesTable.select { CitiesTable.name eq request.city }
-                //    .singleOrNull()?.get(CitiesTable.id)
+                // === МАГИЯ: ИЩЕМ ИЛИ СОЗДАЕМ ГОРОД ===
+                var resolvedCityId: UUID? = null
+
+                if (request.cityName.isNotBlank() && request.regionName.isNotBlank()) {
+                    // 1. Пытаемся найти город в базе
+                    val existingCity = CitiesTable.select {
+                        (CitiesTable.name eq request.cityName) and (CitiesTable.region eq request.regionName)
+                    }.singleOrNull()
+
+                    if (existingCity != null) {
+                        // Город найден! Берем его ID
+                        resolvedCityId = existingCity[CitiesTable.id]
+                    } else {
+                        // 2. Города нет! Создаем новую запись в таблице cities
+                        resolvedCityId = UUID.randomUUID()
+                        CitiesTable.insert {
+                            it[id] = resolvedCityId
+                            it[name] = request.cityName
+                            it[region] = request.regionName
+                        }
+                    }
+                }
+
 
                 UsersTable.insert {
-                    it[UsersTable.id] = generatedUserId // <--- Принудительно задаем наш сгенерированный ID
+                    it[UsersTable.id] = generatedUserId
                     it[email] = request.email
                     it[passwordHash] = request.password
                     it[name] = request.name
@@ -113,7 +137,24 @@ fun Application.authRoutes() {
                     it[phone] = request.phone
                     it[position] = request.position
                     it[globalRole] = GlobalRole.user
+                    it[uiMode] = request.uiMode
+
+                    // ДОБАВЛЕНО: Сохраняем город, если он передан
+                    if (resolvedCityId != null) {
+                        it[cityId] = resolvedCityId
+                    }
+
                 }
+
+                // 2. ЕСЛИ ЭТО АДМИН - СРАЗУ СОЗДАЕМ ЗАЯВКУ!
+//                if (request.uiMode == "local_admin") {
+//                    RoleRequestsTable.insert {
+//                        it[userId] = generatedUserId
+//                        it[requestedRole] = "local_admin"
+//                        // Убедись, что RequestStatus.pending соответствует твоему ENUM
+//                        it[status] = RequestStatus.pending
+//                    }
+//                }
             }
 
             // 3. ОТПРАВЛЯЕМ НАШ ID В ANDROID

@@ -2,6 +2,7 @@ package features.admin
 
 import features.users.UsersTable
 import features.users.PGEnum
+import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.sql.Table
 import org.jetbrains.exposed.sql.javatime.datetime
 
@@ -62,6 +63,24 @@ data class InviteCodeHistoryResponse(
     val senderName: String,
     val receiverName: String?, // Может быть null, если код еще никто не активировал
     val createdAt: String      // Отформатированная дата
+)
+
+@Serializable
+data class CreateUserRequest(
+    val firstName: String,
+    val lastName: String,
+    val email: String,
+    val uiMode: String = "student",
+    val role: String? = null
+    // Сюда можно будет добавить phone, position и т.д.
+)
+
+@Serializable
+data class UpdateUserRequest(
+    val firstName: String,
+    val lastName: String,
+    val email: String
+    // Сюда тоже можно будет добавить phone, position и роль
 )
 
 

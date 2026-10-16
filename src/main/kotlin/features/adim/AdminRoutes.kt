@@ -4,11 +4,14 @@ import features.users.GlobalRole
 import features.users.UsersTable
 import io.ktor.http.*
 import io.ktor.server.application.*
+import io.ktor.server.request.receive
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import org.jetbrains.exposed.sql.*
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.util.UUID
+import kotlin.collections.mapOf
 
 fun Application.adminRoutes() {
     routing {
@@ -63,9 +66,18 @@ fun Application.adminRoutes() {
                             it[usedBy] = targetUserId
                         }[AdminCodesTable.id] // <--- Достаем чистый UUID вот так
 
-                        // В. Повышаем роль самого юзера
+                        // В. Повышаем роль самого юзера и заодно фиксируем его интерфейс
                         UsersTable.update({ UsersTable.id eq targetUserId }) {
-                            it[globalRole] = GlobalRole.valueOf(requestedRoleString)
+                            if (requestedRoleString == "admin_level_2") {
+                                // Это Глобальный админ
+                                it[globalRole] = GlobalRole.admin_level_2
+                                it[uiMode] = "global_admin"
+                            } else if (requestedRoleString == "local_admin") {
+                                // Это Локальный админ. Юридически он остается user,
+                                // но мы включаем ему админский UI
+                                it[globalRole] = GlobalRole.user
+                                it[uiMode] = "local_admin"
+                            }
                         }
 
                         // Г. Закрываем заявку и привязываем сгенерированный код
@@ -128,6 +140,97 @@ fun Application.adminRoutes() {
                 call.respond(HttpStatusCode.OK, history)
             }
         }
+
+        // Получение списка всех пользователей для панели Супер-Админа
+        get("/api/admin/users") {
+            val usersList = org.jetbrains.exposed.sql.transactions.transaction {
+                features.users.UsersTable.selectAll().map { row ->
+                    mapOf(
+                        "id" to row[features.users.UsersTable.id].toString(),
+                        "firstName" to row[features.users.UsersTable.name],
+                        "lastName" to row[features.users.UsersTable.surname],
+                        "email" to row[features.users.UsersTable.email],
+                        "role" to row[features.users.UsersTable.globalRole].toString()
+                        // Если в таблице UsersTable есть должность (position), раскомментируй строку ниже:
+                        // "position" to (row[features.users.UsersTable.position] ?: "Не указана")
+                    )
+                }
+            }
+            call.respond(io.ktor.http.HttpStatusCode.OK, usersList)
+        }
+        // Создание нового пользователя из панели Супер-Админа
+        // Создание нового пользователя из панели Супер-Админа
+
+        post("/api/admin/users") {
+            // 1. Принимаем данные, используя созданную модель
+            val request = call.receive<features.admin.CreateUserRequest>()
+
+            // 2. Генерируем уникальный ID для нового пользователя
+            val newUserId = java.util.UUID.randomUUID()
+
+            org.jetbrains.exposed.sql.transactions.transaction {
+                // 3. Используем обычный insert вместо insertAndGetId
+                features.users.UsersTable.insert {
+                    it[id] = newUserId
+                    it[name] = request.firstName
+                    it[surname] = request.lastName
+                    it[email] = request.email
+                    it[passwordHash] = "hash123" // Пока генерируем пустой пароль
+                    it[position] = ""
+                    it[uiMode] = request.uiMode
+
+                    // Если захочешь сразу сохранять роль:
+                    // it[globalRole] = features.users.GlobalRole.valueOf(request.role ?: "USER")
+                }
+            }
+
+            call.respond(
+                io.ktor.http.HttpStatusCode.Created,
+                mapOf("id" to newUserId.toString(), "message" to "User created")
+            )
+        }
+
+        // 1. ОБНОВЛЕНИЕ ДАННЫХ ПОЛЬЗОВАТЕЛЯ (PUT)
+        put("/api/admin/users/{id}") {
+            val userIdStr = call.parameters["id"]
+            if (userIdStr == null) {
+                call.respond(io.ktor.http.HttpStatusCode.BadRequest, mapOf("error" to "ID не передан"))
+                return@put
+            }
+
+            val request = call.receive<features.admin.UpdateUserRequest>()
+            val userId = java.util.UUID.fromString(userIdStr)
+
+            org.jetbrains.exposed.sql.transactions.transaction {
+                // Обновляем запись по UUID
+                features.users.UsersTable.update({ features.users.UsersTable.id eq userId }) {
+                    it[name] = request.firstName
+                    it[surname] = request.lastName
+                    it[email] = request.email
+                }
+            }
+
+            call.respond(io.ktor.http.HttpStatusCode.OK, mapOf("message" to "Пользователь успешно обновлен"))
+        }
+
+        // 2. УДАЛЕНИЕ ПОЛЬЗОВАТЕЛЯ (DELETE)
+        delete("/api/admin/users/{id}") {
+            val userIdStr = call.parameters["id"]
+            if (userIdStr == null) {
+                call.respond(io.ktor.http.HttpStatusCode.BadRequest, mapOf("error" to "ID не передан"))
+                return@delete
+            }
+
+            val userId = java.util.UUID.fromString(userIdStr)
+
+            org.jetbrains.exposed.sql.transactions.transaction {
+                // Удаляем юзера
+                features.users.UsersTable.deleteWhere { features.users.UsersTable.id eq userId }
+            }
+
+            call.respond(io.ktor.http.HttpStatusCode.OK, mapOf("message" to "Пользователь удален"))
+        }
+
     }
 
 }

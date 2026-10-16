@@ -29,6 +29,7 @@ object UsersTable : Table("users") {
         toDb = { PGEnum("global_role_type", it) } // Пишем в базу
     ).default(GlobalRole.user)
     val cityId = uuid("city_id").nullable()
+    val uiMode = varchar("ui_mode", 50).default("student")
 
     override val primaryKey = PrimaryKey(id)
 }

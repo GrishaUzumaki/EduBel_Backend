@@ -42,4 +42,5 @@ fun main() {
         adminRoutes()
 
     }.start(wait = true)
+
 }
