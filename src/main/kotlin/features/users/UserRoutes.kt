@@ -27,6 +27,7 @@ fun Application.userRoutes() {
                         fullName = full,
                         position = row[UsersTable.position],
                         globalRole = row[UsersTable.globalRole].name,
+                        uiMode = row[UsersTable.uiMode],
                         cityId = row[UsersTable.cityId]?.toString()
                     )
                 }
@@ -47,6 +48,58 @@ fun Application.userRoutes() {
                 }
             }
             call.respond(HttpStatusCode.OK, mapOf("status" to "success"))
+        }
+
+        // ОБНОВЛЕНИЕ ПОЛЬЗОВАТЕЛЯ (То, что вызывает твой Android через PUT /api/admin/users/{id})
+        put("/api/admin/users/{id}") {
+            val userIdParam = call.parameters["id"]
+            if (userIdParam == null) {
+                call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Не передан ID пользователя"))
+                return@put
+            }
+
+            // Создай класс UserUpdateRequest (или используй подходящий), чтобы распарсить JSON из Android
+            val request = call.receive<UserUpdateRequest>()
+
+            try {
+                val userId = java.util.UUID.fromString(userIdParam)
+
+                // Делаем UPDATE в БД через Exposed
+                val updatedRowsCount = org.jetbrains.exposed.sql.transactions.transaction {
+                    features.users.UsersTable.update({ features.users.UsersTable.id eq userId }) {
+                        // Обновляем только те поля, которые пришли
+                        if (!request.firstName.isNullOrBlank()) it[name] = request.firstName
+                        if (!request.lastName.isNullOrBlank()) it[surname] = request.lastName
+                        if (!request.email.isNullOrBlank()) it[email] = request.email
+
+                        // === ИСПРАВЛЕННАЯ ЛОГИКА РОЛЕЙ ===
+                        if (!request.role.isNullOrBlank()) {
+                            val newRole = request.role
+
+                            if (newRole == "admin_level_2" || newRole == "super_admin") {
+                                // Это Глобальные админы
+                                it[globalRole] = features.users.GlobalRole.valueOf(newRole)
+                                it[uiMode] = newRole
+                            } else {
+                                // Это Local Admin, Преподаватель или Студент
+                                // У них глобальная роль сбрасывается на обычного "user",
+                                // а реальная должность пишется в uiMode
+                                it[globalRole] = features.users.GlobalRole.user
+                                it[uiMode] = newRole
+                            }
+                        }
+                    }
+                }
+
+                if (updatedRowsCount > 0) {
+                    call.respond(HttpStatusCode.OK, mapOf("message" to "Пользователь успешно обновлен"))
+                } else {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to "Пользователь не найден"))
+                }
+            } catch (e: Exception) {
+                // Если передали невалидный UUID или случилась ошибка БД
+                call.respond(HttpStatusCode.InternalServerError, mapOf("error" to e.localizedMessage))
+            }
         }
 
     }

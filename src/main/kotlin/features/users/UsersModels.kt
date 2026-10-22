@@ -1,5 +1,6 @@
 package features.users
 
+import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.sql.Table
 
 // 1. То, что улетает в Android (Наш красивый JSON)
@@ -7,9 +8,20 @@ data class UserResponse(
     val id: String,
     val email: String,
     val fullName: String,
+    val firstName: String? = null, // Добавили имя со значением по умолчанию
+    val lastName: String? = null,
     val position: String,
     val globalRole: String,
+    val uiMode: String,
     val cityId: String?
+)
+
+@Serializable
+data class UserUpdateRequest(
+    val firstName: String? = null,
+    val lastName: String? = null,
+    val email: String? = null,
+    val role: String? = null
 )
 
 // 2. Описание реальной таблицы в PostgreSQL (Exposed)

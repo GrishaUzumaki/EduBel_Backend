@@ -150,7 +150,8 @@ fun Application.adminRoutes() {
                         "firstName" to row[features.users.UsersTable.name],
                         "lastName" to row[features.users.UsersTable.surname],
                         "email" to row[features.users.UsersTable.email],
-                        "role" to row[features.users.UsersTable.globalRole].toString()
+                        "role" to row[features.users.UsersTable.globalRole].toString(),
+                        "uiMode" to row[features.users.UsersTable.uiMode]
                         // Если в таблице UsersTable есть должность (position), раскомментируй строку ниже:
                         // "position" to (row[features.users.UsersTable.position] ?: "Не указана")
                     )
@@ -191,6 +192,7 @@ fun Application.adminRoutes() {
         }
 
         // 1. ОБНОВЛЕНИЕ ДАННЫХ ПОЛЬЗОВАТЕЛЯ (PUT)
+        // 1. ОБНОВЛЕНИЕ ДАННЫХ ПОЛЬЗОВАТЕЛЯ (PUT)
         put("/api/admin/users/{id}") {
             val userIdStr = call.parameters["id"]
             if (userIdStr == null) {
@@ -207,6 +209,20 @@ fun Application.adminRoutes() {
                     it[name] = request.firstName
                     it[surname] = request.lastName
                     it[email] = request.email
+
+                    // === УМНАЯ ЛОГИКА РОЛЕЙ ===
+                    if (!request.role.isNullOrBlank()) {
+                        val newRole = request.role
+
+                        if (newRole == "admin_level_2" || newRole == "super_admin") {
+                            it[globalRole] = features.users.GlobalRole.valueOf(newRole)
+                            it[uiMode] = newRole
+                        } else {
+                            // Local Admin, Teacher, Student
+                            it[globalRole] = features.users.GlobalRole.user
+                            it[uiMode] = newRole
+                        }
+                    }
                 }
             }
 

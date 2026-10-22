@@ -9,6 +9,7 @@ import org.jetbrains.exposed.sql.javatime.datetime
 // ENUM-ы из бд
 enum class RequestStatus { pending, approved, rejected }
 enum class CodeStatus { available, used }
+enum class OrgStatus { active, inactive }
 
 // Таблица кодов
 object AdminCodesTable : Table("admin_codes") {
@@ -35,6 +36,7 @@ object RoleRequestsTable : Table("role_requests") {
     val userId = uuid("user_id").references(UsersTable.id)
     val requestedRole = varchar("requested_role", 50)
     val inviteCodeId = uuid("invite_code_id").references(AdminCodesTable.id).nullable()
+    val createdAt = datetime("created_at")
 
     val status = customEnumeration(
         name = "status",
@@ -79,7 +81,8 @@ data class CreateUserRequest(
 data class UpdateUserRequest(
     val firstName: String,
     val lastName: String,
-    val email: String
+    val email: String,
+    val role: String? = null
     // Сюда тоже можно будет добавить phone, position и роль
 )
 

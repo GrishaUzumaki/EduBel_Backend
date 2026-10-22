@@ -68,15 +68,3 @@ object AdminCodesTable : Table("admin_codes") {
     override val primaryKey = PrimaryKey(id)
 }
 
-// Описание таблицы заявок
-object RoleRequestsTable : Table("role_requests") {
-    val id = uuid("id")
-    val userId = uuid("user_id").references(UsersTable.id)
-    val requestedRole = varchar("requested_role", 50)
-    val inviteCodeId = uuid("invite_code_id").references(AdminCodesTable.id).nullable()
-
-    // В БД это ENUM, но читаем и пишем как текст
-    val status = varchar("status", 20).default("pending")
-
-    override val primaryKey = PrimaryKey(id)
-}
