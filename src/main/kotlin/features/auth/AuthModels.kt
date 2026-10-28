@@ -14,9 +14,12 @@ data class LoginRequest(
 @Serializable
 data class LoginResponse(
     val token: String,
+    val userId: String,
     val role: String,
     val requestStatus: String? = null, // Может быть null, если юзер ничего не запрашивал
-    val uiMode: String? = null
+    val uiMode: String? = null,
+    val organizationId: String? = null,
+    val organizationName: String? = null
 )
 
 @Serializable
@@ -37,7 +40,8 @@ data class RegisterRequest(
 // JSON от Android при нажатии кнопки "Запросить права"
 data class RoleRequestPayload(
     val userId: String,
-    val requestedRole: String // Например, "GLOBAL ADMIN"
+    val requestedRole: String, // Например, "GLOBAL ADMIN"
+    val organizationId: String? = null
 )
 
 // JSON от Супер-админа для одобрения заявки

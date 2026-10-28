@@ -312,6 +312,21 @@ fun Application.organizationsRoutes() {
             call.respond(HttpStatusCode.OK, mapOf("message" to "Участник успешно удален"))
         }
 
+        // === 8. ПОЛУЧИТЬ ТОЛЬКО АКТИВНЫЕ ОРГАНИЗАЦИИ (Для выпадающего списка) ===
+        get("/api/organizations/active") {
+            val activeOrgs = transaction {
+                OrganizationsTable
+                    .selectAll()
+                    .map { row ->
+                        mapOf(
+                            "id" to row[OrganizationsTable.id].toString(),
+                            "name" to row[OrganizationsTable.name]
+                        )
+                    }
+            }
+            call.respond(HttpStatusCode.OK, activeOrgs)
+        }
+
         get("/api/dashboard/stats") {
             val stats = transaction {
                 // Считаем количество записей в таблицах
@@ -322,7 +337,6 @@ fun Application.organizationsRoutes() {
             }
             call.respond(HttpStatusCode.OK, stats)
         }
-
 
         // 1. Реальный график ОРГАНИЗАЦИЙ (за последние 6 месяцев)
         get("/api/dashboard/chart") {
@@ -379,6 +393,84 @@ fun Application.organizationsRoutes() {
             }
             call.respond(HttpStatusCode.OK, requestsData)
         }
+
+        post("/api/organizations/requests") {
+            val request = call.receive<features.auth.RoleRequestPayload>()
+
+            transaction {
+                features.admin.RoleRequestsTable.insert {
+                    it[userId] = java.util.UUID.fromString(request.userId)
+                    it[requestedRole] = request.requestedRole
+                    if (!request.organizationId.isNullOrBlank()) {
+                        it[organizationId] = java.util.UUID.fromString(request.organizationId)
+                    }
+                }
+            }
+            call.respond(io.ktor.http.HttpStatusCode.OK, mapOf("message" to "Заявка отправлена"))
+        }
+
+        // 1. Получить заявки учителей в конкретную организацию
+        get("/api/organizations/{orgId}/requests") {
+            val orgId = java.util.UUID.fromString(call.parameters["orgId"])
+            val requests = transaction {
+                (features.admin.RoleRequestsTable innerJoin features.users.UsersTable)
+                    .select {
+                        (features.admin.RoleRequestsTable.organizationId eq orgId) and
+                                (features.admin.RoleRequestsTable.status eq features.admin.RequestStatus.pending) and
+                                (features.admin.RoleRequestsTable.requestedRole eq "teacher")
+                    }.map { row ->
+                        mapOf(
+                            "id" to row[features.admin.RoleRequestsTable.id].toString(),
+                            "userId" to row[features.users.UsersTable.id].toString(),
+                            "userName" to "${row[features.users.UsersTable.surname]} ${row[features.users.UsersTable.name]}",
+                            "requestedRole" to row[features.admin.RoleRequestsTable.requestedRole]
+                        )
+                    }
+            }
+            call.respond(io.ktor.http.HttpStatusCode.OK, requests)
+        }
+
+        // 2. Одобрить заявку учителя
+        post("/api/organizations/{orgId}/requests/{reqId}/approve") {
+            val orgId = java.util.UUID.fromString(call.parameters["orgId"])
+            val reqId = java.util.UUID.fromString(call.parameters["reqId"])
+
+            transaction {
+                // Меняем статус заявки
+                features.admin.RoleRequestsTable.update({ features.admin.RoleRequestsTable.id eq reqId }) {
+                    it[status] = features.admin.RequestStatus.approved
+                }
+
+                // Достаем userId из одобренной заявки
+                val userId = features.admin.RoleRequestsTable
+                    .select { features.admin.RoleRequestsTable.id eq reqId }
+                    .single()[features.admin.RoleRequestsTable.userId]
+
+                // Добавляем преподавателя в школу
+                OrganizationMembersTable.insertIgnore {
+                    it[organizationId] = orgId
+                    it[this.userId] = userId
+                    it[orgRole] = LocalRole.teacher
+                }
+
+                // === ВОТ ЗДЕСЬ МЕНЯЕМ UI_MODE НА УЧИТЕЛЯ ===
+                features.users.UsersTable.update({ features.users.UsersTable.id eq userId }) {
+                    it[uiMode] = "teacher"
+                }
+            }
+            call.respond(io.ktor.http.HttpStatusCode.OK, mapOf("message" to "Преподаватель успешно принят"))
+        }
+
+        post("/api/organizations/{orgId}/requests/{reqId}/reject") {
+            val reqId = java.util.UUID.fromString(call.parameters["reqId"])
+            transaction {
+                features.admin.RoleRequestsTable.update({ features.admin.RoleRequestsTable.id eq reqId }) {
+                    it[status] = features.admin.RequestStatus.rejected
+                }
+            }
+            call.respond(io.ktor.http.HttpStatusCode.OK, mapOf("message" to "Заявка отклонена"))
+        }
+
 
     }
 }

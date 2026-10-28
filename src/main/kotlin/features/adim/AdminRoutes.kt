@@ -1,5 +1,8 @@
 package features.admin
 
+import features.organizations.LocalRole
+import features.organizations.OrganizationMembersTable
+import features.organizations.OrganizationsTable
 import features.users.GlobalRole
 import features.users.UsersTable
 import io.ktor.http.*
@@ -23,7 +26,10 @@ fun Application.adminRoutes() {
                 val pendingRequests = transaction {
                     // Объединяем таблицу заявок с юзерами, чтобы достать ФИО и email
                     (RoleRequestsTable innerJoin UsersTable)
-                        .select { RoleRequestsTable.status eq RequestStatus.pending }
+                        .select {
+                            (RoleRequestsTable.status eq RequestStatus.pending) and
+                                    (RoleRequestsTable.organizationId.isNull())
+                        }
                         .map { row ->
                             // Формируем инициалы и ФИО (как в твоем Android адаптере)
                             val name = "${row[UsersTable.surname]} ${row[UsersTable.name]}"
@@ -141,47 +147,57 @@ fun Application.adminRoutes() {
             }
         }
 
-        // Получение списка всех пользователей для панели Супер-Админа
+        // Получение списка всех пользователей (с учетом прав доступа)
         get("/api/admin/users") {
+            // Читаем, кто запрашивает список (по умолчанию считаем, что супер-админ)
+            val viewerRole = call.request.queryParameters["viewerRole"] ?: "super_admin"
+
             val usersList = org.jetbrains.exposed.sql.transactions.transaction {
-                features.users.UsersTable.selectAll().map { row ->
+                features.users.UsersTable.selectAll().mapNotNull { row ->
+                    val userGlobalRole = row[features.users.UsersTable.globalRole].name
+
+                    // ЛОГИКА ДОСТУПА: Если смотрит Глобальный админ, скрываем от него Суперов и других Глобальных
+                    if (viewerRole == "global_admin" && (userGlobalRole == "super_admin" || userGlobalRole == "admin_level_2")) {
+                        return@mapNotNull null
+                    }
+
                     mapOf(
                         "id" to row[features.users.UsersTable.id].toString(),
                         "firstName" to row[features.users.UsersTable.name],
                         "lastName" to row[features.users.UsersTable.surname],
                         "email" to row[features.users.UsersTable.email],
-                        "role" to row[features.users.UsersTable.globalRole].toString(),
+                        "role" to userGlobalRole,
                         "uiMode" to row[features.users.UsersTable.uiMode]
-                        // Если в таблице UsersTable есть должность (position), раскомментируй строку ниже:
-                        // "position" to (row[features.users.UsersTable.position] ?: "Не указана")
                     )
                 }
             }
             call.respond(io.ktor.http.HttpStatusCode.OK, usersList)
         }
         // Создание нового пользователя из панели Супер-Админа
-        // Создание нового пользователя из панели Супер-Админа
 
         post("/api/admin/users") {
-            // 1. Принимаем данные, используя созданную модель
             val request = call.receive<features.admin.CreateUserRequest>()
-
-            // 2. Генерируем уникальный ID для нового пользователя
             val newUserId = java.util.UUID.randomUUID()
 
             org.jetbrains.exposed.sql.transactions.transaction {
-                // 3. Используем обычный insert вместо insertAndGetId
                 features.users.UsersTable.insert {
                     it[id] = newUserId
                     it[name] = request.firstName
                     it[surname] = request.lastName
                     it[email] = request.email
-                    it[passwordHash] = "hash123" // Пока генерируем пустой пароль
+                    it[passwordHash] = "hash123"
                     it[position] = ""
-                    it[uiMode] = request.uiMode
 
-                    // Если захочешь сразу сохранять роль:
-                    // it[globalRole] = features.users.GlobalRole.valueOf(request.role ?: "USER")
+                    // БЕРЕМ РОЛЬ ОТКУДА УГОДНО: если role пустое, смотрим в uiMode
+                    val targetRole = if (!request.role.isNullOrBlank()) request.role else (request.uiMode ?: "student")
+
+                    if (targetRole == "admin_level_2" || targetRole == "super_admin") {
+                        it[globalRole] = features.users.GlobalRole.valueOf(targetRole)
+                        it[uiMode] = targetRole
+                    } else {
+                        it[globalRole] = features.users.GlobalRole.user
+                        it[uiMode] = targetRole
+                    }
                 }
             }
 
@@ -191,7 +207,6 @@ fun Application.adminRoutes() {
             )
         }
 
-        // 1. ОБНОВЛЕНИЕ ДАННЫХ ПОЛЬЗОВАТЕЛЯ (PUT)
         // 1. ОБНОВЛЕНИЕ ДАННЫХ ПОЛЬЗОВАТЕЛЯ (PUT)
         put("/api/admin/users/{id}") {
             val userIdStr = call.parameters["id"]
@@ -247,6 +262,118 @@ fun Application.adminRoutes() {
             call.respond(io.ktor.http.HttpStatusCode.OK, mapOf("message" to "Пользователь удален"))
         }
 
+
     }
 
+}
+
+// === РОУТЫ ДЛЯ МОДЕРАЦИИ ===
+fun Application.moderationRoutes() {
+    routing {
+
+        // 1. Получить все необработанные заявки в организации (статус pending)
+        get("/api/requests/pending") {
+            val pendingRequests = transaction {
+                // Джойним сразу три таблицы, чтобы вытащить имя юзера и название организации
+                (RoleRequestsTable innerJoin UsersTable innerJoin OrganizationsTable)
+                    .select {
+                        // Берем только "в ожидании" и те, где указана организация
+                        (RoleRequestsTable.status eq RequestStatus.pending) and
+                                (RoleRequestsTable.organizationId.isNotNull()) and
+                                (RoleRequestsTable.requestedRole eq "local_admin")
+                    }
+                    .map { row ->
+                        val name = row[UsersTable.name]
+                        val surname = row[UsersTable.surname]
+
+                        PendingRequestResponse(
+                            requestId = row[RoleRequestsTable.id].toString(),
+                            fullName = "$name $surname",
+                            email = row[UsersTable.email],
+                            position = row[UsersTable.position],
+                            organizationName = row[OrganizationsTable.name],
+                            requestedRole = row[RoleRequestsTable.requestedRole]
+                        )
+                    }
+            }
+            call.respond(HttpStatusCode.OK, pendingRequests)
+        }
+
+        // 2. ОДОБРИТЬ ЗАЯВКУ (Свайп вправо)
+        patch("/api/requests/{id}/approve") {
+            val reqId = UUID.fromString(call.parameters["id"])
+
+            transaction {
+                // Ищем саму заявку
+                val requestRow = RoleRequestsTable.select { RoleRequestsTable.id eq reqId }.singleOrNull()
+                if (requestRow != null) {
+                    val uId = requestRow[RoleRequestsTable.userId]
+                    val orgId = requestRow[RoleRequestsTable.organizationId]!!
+                    val reqRole = requestRow[RoleRequestsTable.requestedRole]
+
+                    val existingMember = features.organizations.OrganizationMembersTable.select {
+                        (features.organizations.OrganizationMembersTable.userId eq uId) and
+                                (features.organizations.OrganizationMembersTable.organizationId eq orgId)
+                    }.singleOrNull()
+
+                    if (existingMember == null) {
+                        // Безопасная вставка, если юзера еще нет
+                        features.organizations.OrganizationMembersTable.insertIgnore {
+                            it[userId] = uId
+                            it[organizationId] = orgId
+                            it[orgRole] = LocalRole.valueOf(reqRole)
+                        }
+                    } else {
+                        // Пользователь уже там есть — просто обновляем ему роль
+                        features.organizations.OrganizationMembersTable.update({
+                            (features.organizations.OrganizationMembersTable.userId eq uId) and
+                                    (features.organizations.OrganizationMembersTable.organizationId eq orgId)
+                        }) {
+                            it[orgRole] = LocalRole.valueOf(reqRole)
+                        }
+                    }
+
+                    // a) Меняем статус заявки на approved
+                    RoleRequestsTable.update({ RoleRequestsTable.id eq reqId }) {
+                        it[status] = RequestStatus.approved
+                    }
+
+                    // б) (Дублирующий insert удален отсюда)
+
+                    // в) Если это локальный админ, меняем ему uiMode
+                    if (reqRole == "local_admin") {
+                        features.users.UsersTable.update({ features.users.UsersTable.id eq uId }) {
+                            it[uiMode] = "local_admin"
+                        }
+                    }
+
+                    features.organizations.OrganizationsTable.update({ features.organizations.OrganizationsTable.id eq orgId }) {
+                        // РАСКОММЕНТИРУЙ НУЖНУЮ СТРОКУ (в зависимости от того, как описан статус в твоей OrganizationsTable):
+
+                         //Вариант 1 (если статус это ENUM):
+                         it[status] = features.organizations.OrgStatus.active
+
+                        // Вариант 2 (если статус это строка):
+                        // it[status] = "active"
+                    }
+
+                }
+            }
+            call.respond(HttpStatusCode.OK, mapOf("message" to "Заявка одобрена"))
+        }
+
+        // 3. ОТКЛОНИТЬ ЗАЯВКУ (Свайп влево)
+        patch("/api/requests/{id}/reject") {
+            val reqId = UUID.fromString(call.parameters["id"])
+
+            transaction {
+                RoleRequestsTable.update({ RoleRequestsTable.id eq reqId }) {
+                    it[status] = RequestStatus.rejected
+                }
+            }
+            call.respond(HttpStatusCode.OK, mapOf("message" to "Заявка отклонена"))
+        }
+
+
+    }
 }

@@ -25,6 +25,11 @@ fun Application.authRoutes() {
                 RoleRequestsTable.insert {
                     it[userId] = UUID.fromString(request.userId)
                     it[requestedRole] = request.requestedRole
+
+                    if (!request.organizationId.isNullOrBlank()) {
+                        it[organizationId] = UUID.fromString(request.organizationId)
+                    }
+
                 } get RoleRequestsTable.id
             }
 
@@ -40,6 +45,7 @@ fun Application.authRoutes() {
 
             val userRow = transaction {
                 UsersTable.select { UsersTable.email eq credentials.email }.singleOrNull()
+
             }
 
             if (userRow != null) {
@@ -51,20 +57,33 @@ fun Application.authRoutes() {
                     val currentUiMode = userRow[UsersTable.uiMode].toString()
 
                     // МАГИЯ: Ищем статус последней заявки этого юзера
-                    val requestStatus = transaction {
-                        RoleRequestsTable
-                            .select { RoleRequestsTable.userId eq userId }
-                            .singleOrNull()?.get(RoleRequestsTable.status)?.toString()
-                        // Вернет "pending", "approved" или null
+                    // Проверяем заявки ТОЛЬКО если юзер еще не получил базовую роль
+                    val requestStatus = if (currentUiMode == "student") {
+                        transaction {
+                            RoleRequestsTable
+                                .select { RoleRequestsTable.userId eq userId }
+                                .firstOrNull()?.get(RoleRequestsTable.status)?.toString()
+                        }
+                    } else null
+
+                    val orgData = transaction {
+                        (features.organizations.OrganizationMembersTable innerJoin features.organizations.OrganizationsTable)
+                            .select { features.organizations.OrganizationMembersTable.userId eq userId }
+                            .singleOrNull()
                     }
+                    val userOrgId = orgData?.get(features.organizations.OrganizationsTable.id)?.toString()
+                    val userOrgName = orgData?.get(features.organizations.OrganizationsTable.name)
 
                     call.respond(
                         status = HttpStatusCode.OK,
                         message = LoginResponse(
                             token = "test_token_123",
+                            userId = userId.toString(),
                             role = userRole,
                             uiMode = currentUiMode,
-                            requestStatus = requestStatus // Передаем статус в Android
+                            requestStatus = requestStatus, // Передаем статус в Android
+                            organizationId = userOrgId,
+                            organizationName = userOrgName
                         )
                     )
                 } else {
