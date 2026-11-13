@@ -69,10 +69,12 @@ fun Application.authRoutes() {
                     val orgData = transaction {
                         (features.organizations.OrganizationMembersTable innerJoin features.organizations.OrganizationsTable)
                             .select { features.organizations.OrganizationMembersTable.userId eq userId }
-                            .singleOrNull()
+                            .firstOrNull() // <--- ИЗМЕНИТЬ ЗДЕСЬ
                     }
                     val userOrgId = orgData?.get(features.organizations.OrganizationsTable.id)?.toString()
                     val userOrgName = orgData?.get(features.organizations.OrganizationsTable.name)
+                    val userName = userRow[UsersTable.name]
+                    val userSurname = userRow[UsersTable.surname]
 
                     call.respond(
                         status = HttpStatusCode.OK,
@@ -83,7 +85,9 @@ fun Application.authRoutes() {
                             uiMode = currentUiMode,
                             requestStatus = requestStatus, // Передаем статус в Android
                             organizationId = userOrgId,
-                            organizationName = userOrgName
+                            organizationName = userOrgName,
+                            name = userName,
+                            surname = userSurname
                         )
                     )
                 } else {

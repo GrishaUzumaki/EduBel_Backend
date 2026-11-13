@@ -111,5 +111,42 @@ fun Application.scheduleRoutes() {
                 call.respond(HttpStatusCode.OK, mapOf("message" to "Занятие успешно удалено"))
             }
         }
+
+        // ГЛОБАЛЬНОЕ РАСПИСАНИЕ ПОЛЬЗОВАТЕЛЯ (ПРЕПОДАВАТЕЛЯ)
+        route("/api/users/{userId}/schedules") {
+            get {
+                val userIdStr = call.parameters["userId"] ?: return@get call.respond(HttpStatusCode.BadRequest)
+                val userUuid = UUID.fromString(userIdStr)
+
+                val schedules = transaction {
+                    (SchedulesTable
+                        .innerJoin(CoursesTable, { SchedulesTable.courseId }, { CoursesTable.id })
+                        .leftJoin(UsersTable, { SchedulesTable.teacherId }, { UsersTable.id }))
+                        // Ищем все занятия по всем школам, где этот юзер — преподаватель
+                        .select { SchedulesTable.teacherId eq userUuid }
+                        .map { row ->
+                            val teacherName = if (row[SchedulesTable.teacherId] != null) {
+                                "${row[UsersTable.name]} ${row[UsersTable.surname]}"
+                            } else {
+                                "Преподаватель не назначен"
+                            }
+
+                            ScheduleResponse(
+                                id = row[SchedulesTable.id].toString(),
+                                courseId = row[SchedulesTable.courseId].toString(),
+                                courseTitle = row[CoursesTable.title],
+                                teacherId = row[SchedulesTable.teacherId]?.toString(),
+                                teacherName = teacherName,
+                                lessonTitle = row[SchedulesTable.lessonTitle],
+                                startTime = row[SchedulesTable.startTime].toString(),
+                                endTime = row[SchedulesTable.endTime].toString(),
+                                roomNumber = row[SchedulesTable.roomNumber] ?: "Онлайн"
+                            )
+                        }
+                }
+                call.respond(HttpStatusCode.OK, schedules)
+            }
+        }
+
     }
 }

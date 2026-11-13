@@ -4,6 +4,7 @@ import features.auth.authRoutes
 import features.courses.courseRoutes
 import features.organizations.organizationsRoutes
 import features.schedules.scheduleRoutes
+import features.students.studentRoutes
 import features.users.userRoutes
 import io.ktor.serialization.gson.*
 import io.ktor.server.application.*
@@ -48,6 +49,7 @@ fun main() {
         moderationRoutes() // rout-ы с списком заявак
         courseRoutes() // rout-ы для курсов
         scheduleRoutes() // rout-ы для расписание
+        studentRoutes() // rout-ы студента
 
     }.start(wait = true)
 

@@ -16,6 +16,8 @@ data class LoginResponse(
     val token: String,
     val userId: String,
     val role: String,
+    val name: String? = null,
+    val surname: String? = null,
     val requestStatus: String? = null, // Может быть null, если юзер ничего не запрашивал
     val uiMode: String? = null,
     val organizationId: String? = null,
